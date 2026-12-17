@@ -47,6 +47,45 @@ https://www.sec.gov/data-research/sec-markets-data/information-about-registered-
 
 ---
 
-## Step 2. Profile the raw files
+## Step 2. Profile the raw files (Dec 17, 2026)
 
-_In progress._
+**Script:** `pipeline/profile_raw.py`. For each file it records the format, row count, column count and full header list. Output: `data/profile/profile.jsonl`.
+
+**Where it ran:** on Griffin's Mac (sandboxed shell with access to the Downloads folder only), so the 739 MB of raw files never had to be uploaded. It ran in batches of about 140 seconds because each shell call is time-limited.
+
+### What's inside the files
+| Months | Format inside | Columns | Rows per month |
+|---|---|---|---|
+| Dec 2021 to Oct 2022 | CSV inside ZIP | 262 | 14,811 to 15,419 |
+| Nov 2022 to Apr 2023 | XLSX inside ZIP | 262 | 15,300 to 15,444 |
+| May 2023 | XLSX inside ZIP | 465 | 15,345 |
+| Jun 2023 to Sep 2025 | XLSX (not zipped) | 448 (447 in Aug 2025) | 15,392 to 16,359 |
+| Dec 2025 to Dec 2026 | CSV inside ZIP | 448 | 16,475 to 17,277 |
+
+Each row is one SEC-registered adviser. The count grows from about 14,800 firms (Dec 2021) to about 17,300 (Dec 2026).
+
+### Findings
+1. **Three formats** (CSV in ZIP, XLSX in ZIP, plain XLSX). The parser has to handle all three.
+2. **The columns expanded in mid-2023, from 262 to 448.** The SEC added fields (additional CRD numbers, CIK, acquired firms, Item 5.K separately managed account detail and others). Every column in the older 262-column layout still exists in the newer one with the same name, so the older files are a clean subset.
+3. **Small header differences to map:**
+   - May 2023 uses `Current Status` / `Status Effective Date` where other months use `SEC Current Status` / `SEC Status Effective Date`. It also has 19 extra Chief Compliance Officer and Item 2 columns that no other month has.
+   - Aug 2025 has no `SEC Current Status` column at all.
+4. **Every field the case requires is present in all 59 months:**
+
+| Case field | Source column (Form ADV item) |
+|---|---|
+| SEC# | `SEC#` |
+| Firm name | `Primary Business Name` (with `Legal Name` as backup) |
+| Website | `Website Address` |
+| City / State | `Main Office City` / `Main Office State` |
+| AUM (USD) | `5F(2)(c)`: total regulatory assets under management |
+| Number of clients | `5C(1)` and `5C(1)-If more than 100, how many` |
+| Number of employees | `5A`: total employees |
+| Number of advisors | `5B(1)`: employees who perform investment advisory functions |
+| Filing date | `Latest ADV Filing Date` |
+| Firm ID across months | `Organization CRD#` (a stable ID; SEC# is also stable) |
+
+5. **Things to check in the parse step:**
+   - The Oct 2026 ZIP contains a file named `ia09012026.csv` (a September name), but its row count (17,210) differs from September's (17,149), so it looks like October data with a wrong file name. To confirm by comparing contents.
+   - Aug 2025 and Sep 2025 have the identical row count (16,359). Possibly the same file posted twice. To confirm.
+   - How `5C(1)` stores client counts (exact number or a range bucket).
