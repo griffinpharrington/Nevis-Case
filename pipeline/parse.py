@@ -5,6 +5,7 @@ keeps the Form ADV fields the analysis needs, cleans types, and writes:
 
   data/clean/ria_monthly.parquet    one row per firm per monthly snapshot
   data/clean/ria_firm_year.parquet  one row per firm per year (December snapshot)
+  data/clean/ria_firm_year.csv      same table as CSV
 
 Usage: python pipeline/parse.py
 """
@@ -20,7 +21,7 @@ ROOT = Path(__file__).resolve().parents[1]
 RAW_DIR = ROOT / "data" / "raw"
 OUT_DIR = ROOT / "data" / "clean"
 CACHE_DIR = ROOT / "data" / "interim"  # one parsed file per month, so reruns skip finished months
-PARSE_VERSION = 2  # bump when parse_month() changes, to rebuild the monthly cache
+PARSE_VERSION = 3  # bump when parse_month() changes, to rebuild the monthly cache
 
 # Some months use slightly different header names for the same field.
 HEADER_ALIASES = {
@@ -36,6 +37,21 @@ CLIENT_TYPES = list("abcdefghijklmn")
 CLIENT_COUNT_COLS = [f"5D({t})(1)" for t in CLIENT_TYPES]
 # Column (2) is a "Fewer than 5 clients" checkbox some firms tick instead of a count.
 FEWER_THAN_5_COLS = [f"5D({t})(2)" for t in CLIENT_TYPES]
+# Column (3) is the AUM attributable to that client type.
+CLIENT_AUM_COLS = {t: f"5D({t})(3)" for t in CLIENT_TYPES}
+
+# Advisory AUM: the money advisors work with. Built by removing two groups of client types
+# from total reported AUM (see PROCESS_LOG.md, Step 4):
+#   - funds the firm manages itself (the fund is the client): mutual funds/ETFs (d), BDCs (e),
+#     pooled vehicles such as hedge and PE funds (f). An advisor allocating a client's money
+#     into someone else's ETF is NOT removed: that money is reported under the client's type.
+#   - institutional clients advisors rarely serve: banks (c), government entities (i),
+#     insurance companies (k), sovereign wealth funds (l).
+# Everything else stays: individuals (a), HNW (b), pension plans (g), charities (h),
+# other advisers (j), corporations (m), other (n).
+FUND_TYPES = list("def")
+INSTITUTIONAL_TYPES = list("cikl")
+ADVISORY_TYPES = [t for t in CLIENT_TYPES if t not in FUND_TYPES + INSTITUTIONAL_TYPES]
 
 KEEP = {
     "Organization CRD#": "crd",
@@ -52,7 +68,7 @@ KEEP = {
     "5B(1)": "advisors",
     "5F(2)(a)": "aum_discretionary",
     "5F(2)(b)": "aum_non_discretionary",
-    "5F(2)(c)": "aum",
+    "5F(2)(c)": "aum_total_reported",
     "5F(2)(f)": "accounts",
     # Item 5.D(a)/(b): individual and high net worth clients, count and AUM.
     # Used to tell wealth managers (Nevis's target) apart from fund and institutional managers.
@@ -61,7 +77,7 @@ KEEP = {
     "5D(a)(3)": "aum_individual",
     "5D(b)(3)": "aum_hnw",
 }
-NUMERIC = ["employees", "advisors", "aum_discretionary", "aum_non_discretionary", "aum", "accounts",
+NUMERIC = ["employees", "advisors", "aum_discretionary", "aum_non_discretionary", "aum_total_reported", "accounts",
            "clients_individual", "clients_hnw", "aum_individual", "aum_hnw"]
 
 SOCIAL_DOMAINS = ("facebook.com", "linkedin.com", "twitter.com", "x.com", "instagram.com", "youtube.com",
@@ -153,10 +169,21 @@ def parse_month(path: Path) -> pd.DataFrame:
     fewer = pd.DataFrame({c: raw[c].notna() if c in raw.columns else False for c in FEWER_THAN_5_COLS})
     # A ticked "fewer than 5" box with no count is counted as 1 client (the minimum),
     # so the total is a lower bound. The flag records that an estimate was used.
-    fewer_only = fewer.values & counts.isna().values
-    out["clients"] = counts.sum(axis=1, min_count=1) + fewer_only.sum(axis=1)
-    out.loc[counts.isna().all(axis=1) & (fewer_only.sum(axis=1) == 0), "clients"] = np.nan
+    fewer_only = pd.DataFrame(fewer.values & counts.isna().values, columns=CLIENT_TYPES)
+    counts.columns = CLIENT_TYPES
+    per_type = counts.fillna(0) + fewer_only.astype(float)   # clients by type, estimates included
+    no_client_data = counts.isna().all(axis=1) & ~fewer_only.any(axis=1)
+    out["clients_total"] = per_type.sum(axis=1).where(~no_client_data)
+    out["clients_advisory"] = per_type[ADVISORY_TYPES].sum(axis=1).where(~no_client_data)
     out["clients_includes_estimate"] = fewer_only.any(axis=1)
+
+    # AUM by client type -> advisory AUM. The 5.D(3) amounts add up to total AUM for every firm
+    # (checked: 100% of firms within 1%), so total = advisory + funds managed + institutional.
+    aum_by_type = pd.DataFrame({t: to_number(raw[c]) if c in raw.columns else np.nan
+                                for t, c in CLIENT_AUM_COLS.items()}).fillna(0)
+    out["aum_funds_managed"] = aum_by_type[FUND_TYPES].sum(axis=1)
+    out["aum_institutional"] = aum_by_type[INSTITUTIONAL_TYPES].sum(axis=1)
+    out["aum_advisory"] = (out["aum_total_reported"] - out["aum_funds_managed"] - out["aum_institutional"]).clip(lower=0)
 
     out["crd"] = to_number(out["crd"]).astype("Int64")
     out["sec_number"] = out["sec_number"].astype("string").str.strip()
@@ -171,9 +198,30 @@ def parse_month(path: Path) -> pd.DataFrame:
     return out.drop(columns=["website_raw"])
 
 
+# A filing is flagged as implausible when it reports more than $100B of AUM per employee.
+# Only one filing in five years trips this: Vista Financial Advisors (2 employees) reporting
+# $11.5 trillion from May 2023 to Mar 2024. The next-highest firm is $20B per employee.
+IMPLAUSIBLE_AUM_PER_EMPLOYEE = 100e9
+
+
+def flag_implausible(df: pd.DataFrame) -> pd.DataFrame:
+    """Flag filings whose AUM cannot be right, and blank their advisory AUM so they
+    can't distort segments, rankings or growth. The reported total is left as filed."""
+    bad = (df["employees"] > 0) & (df["aum_total_reported"] / df["employees"] > IMPLAUSIBLE_AUM_PER_EMPLOYEE)
+    df["data_quality_flag"] = np.where(bad, "implausible_aum", None)
+    df.loc[bad, ["aum_advisory", "aum_funds_managed", "aum_institutional"]] = np.nan
+    return df
+
+
 def add_ratios(df: pd.DataFrame) -> pd.DataFrame:
-    df["avg_aum_per_client"] = np.where(df["clients"] > 0, df["aum"] / df["clients"], np.nan)
-    df["aum_per_advisor"] = np.where(df["advisors"] > 0, df["aum"] / df["advisors"], np.nan)
+    """Ratios are blank when the denominator is 0 or missing (no divide-by-zero)."""
+    def ratio(num, den):
+        return np.where(df[den] > 0, df[num] / df[den], np.nan)
+    df["advisory_share"] = ratio("aum_advisory", "aum_total_reported")
+    df["aum_advisory_per_client"] = ratio("aum_advisory", "clients_advisory")
+    df["aum_advisory_per_advisor"] = ratio("aum_advisory", "advisors")
+    df["aum_total_per_client"] = ratio("aum_total_reported", "clients_total")
+    df["aum_total_per_advisor"] = ratio("aum_total_reported", "advisors")
     return df
 
 
@@ -190,16 +238,17 @@ def main():
             df = parse_month(path)
             CACHE_DIR.mkdir(parents=True, exist_ok=True)
             df.to_parquet(cached, index=False)
-        print(f"{path.name[:7]}  rows={len(df):>6}  aum_total=${df['aum'].sum()/1e12:,.1f}T", flush=True)
+        print(f"{path.name[:7]}  rows={len(df):>6}  aum_total=${df['aum_total_reported'].sum()/1e12:,.1f}T  aum_advisory=${df['aum_advisory'].sum()/1e12:,.1f}T", flush=True)
         frames.append(df)
 
-    monthly = add_ratios(pd.concat(frames, ignore_index=True))
+    monthly = add_ratios(flag_implausible(pd.concat(frames, ignore_index=True)))
     monthly["website_best"] = monthly["crd"].map(pick_websites(monthly))
     monthly["pct_aum_individual_hnw"] = np.where(
-        monthly["aum"] > 0, (monthly["aum_individual"].fillna(0) + monthly["aum_hnw"].fillna(0)) / monthly["aum"], np.nan)
+        monthly["aum_total_reported"] > 0,
+        (monthly["aum_individual"].fillna(0) + monthly["aum_hnw"].fillna(0)) / monthly["aum_total_reported"], np.nan)
     monthly["pct_clients_individual_hnw"] = np.where(
-        monthly["clients"] > 0,
-        (monthly["clients_individual"].fillna(0) + monthly["clients_hnw"].fillna(0)) / monthly["clients"], np.nan)
+        monthly["clients_total"] > 0,
+        (monthly["clients_individual"].fillna(0) + monthly["clients_hnw"].fillna(0)) / monthly["clients_total"], np.nan)
     monthly.to_parquet(OUT_DIR / "ria_monthly.parquet", index=False)
 
     # Firm-year table: the December snapshot of each year. Each snapshot holds every
@@ -208,12 +257,24 @@ def main():
     dec = monthly[monthly["snapshot_month"].dt.month == 12].copy()
     dec["year"] = dec["snapshot_month"].dt.year
     dec["filing_year"] = dec["latest_adv_filing_date"].dt.year
-    cols = ["year", "crd", "sec_number", "firm_name", "legal_name", "website_best", "website",
-            "city", "state", "country", "aum", "aum_discretionary", "aum_non_discretionary", "clients",
-            "clients_includes_estimate", "avg_aum_per_client", "employees", "advisors", "aum_per_advisor",
-            "accounts", "clients_individual", "clients_hnw", "aum_individual", "aum_hnw",
-            "pct_aum_individual_hnw", "pct_clients_individual_hnw", "latest_adv_filing_date", "filing_year", "sec_status", "source_file"]
-    firm_year = dec[cols].sort_values(["year", "aum"], ascending=[True, False])
+    cols = [
+        # identity
+        "year", "crd", "sec_number", "firm_name", "legal_name", "website_best", "website", "city", "state", "country",
+        # advisory view (used in the analysis)
+        "aum_advisory", "clients_advisory", "aum_advisory_per_client", "employees", "advisors",
+        "aum_advisory_per_advisor", "advisory_share",
+        # how advisory AUM was derived: total = advisory + funds managed + institutional
+        "aum_total_reported", "aum_funds_managed", "aum_institutional",
+        # total view, as reported to the SEC (reference)
+        "clients_total", "aum_total_per_client", "aum_total_per_advisor", "clients_includes_estimate",
+        "aum_discretionary", "aum_non_discretionary", "accounts",
+        # individual / HNW detail
+        "clients_individual", "clients_hnw", "aum_individual", "aum_hnw",
+        "pct_aum_individual_hnw", "pct_clients_individual_hnw",
+        # filing
+        "latest_adv_filing_date", "filing_year", "sec_status", "source_file", "data_quality_flag",
+    ]
+    firm_year = dec[cols].sort_values(["year", "aum_advisory"], ascending=[True, False])
     firm_year.to_parquet(OUT_DIR / "ria_firm_year.parquet", index=False)
     # Same table as CSV, so it can be opened in Excel, Numbers or Google Sheets.
     firm_year.to_csv(OUT_DIR / "ria_firm_year.csv", index=False)

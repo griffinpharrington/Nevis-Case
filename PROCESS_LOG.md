@@ -138,7 +138,7 @@ Each row is one SEC-registered adviser. The count grows from about 14,800 firms 
 | Firms with $0 AUM | 650 to 740 a year. Kept, but they fall out of ratio and growth calculations. |
 | Firms with 0 advisors | 125 to 177 a year. `aum_per_advisor` is blank for them. |
 | Firms with no client data | About 500 a year (most also have $0 AUM). |
-| Total AUM | $128T (2021) to $178T (2026), in line with SEC industry totals. |
+| Total AUM | $113T (Dec 2021) to $178T (Dec 2026), in line with SEC industry totals. (Corrected in Step 4: an earlier version of this log said $128T for 2021, which was the Apr 2022 figure.) |
 | **Sep 2025 file** | **Exact copy of Aug 2025.** Every firm's AUM and filing date match, and the latest filing date in both is Jul 31, 2025. Doesn't affect the December-based analysis. Noted for the monthly table. |
 | Oct 2026 file (named `ia09012026.csv` inside the ZIP) | **Real October data.** Its latest filing date is Oct 1, 2026, and 1,900 firms differ from September. Only the file name is wrong. |
 | Apr 2023 AUM drop ($127.9T to $117.6T) | Real. Annual updates in April reported 2022 year-end values after the 2022 market decline (for example Vanguard $7.8T to $6.6T). |
@@ -151,3 +151,104 @@ Each row is one SEC-registered adviser. The count grows from about 14,800 firms 
 | 2026 | 11,890 | 4,015 | 938 | 434 |
 
 (Includes $0 AUM firms in the < $1B group. The notebook will state how they're treated.)
+
+---
+
+## Step 4. Redefine AUM to remove fund and institutional money (Dec 17, 2026)
+
+### The problem
+The SEC's AUM figure (Form ADV 5.F(2)(c), "regulatory AUM") counts every dollar a firm manages, whoever the client is. Fund companies dominated the data as a result. Vanguard Group Inc reported $11.1 trillion, and almost all of it is Vanguard running its own mutual funds and ETFs. No advisor works on that money, and Nevis's product doesn't touch it. Left in, those dollars would fill the top AUM segments with fund managers and distort AUM per advisor.
+
+The case says only "Assets Under Management (AUM), in USD." It doesn't say regulatory AUM. Since the case sizes RIAs as customers for an AI platform built for wealth management, **AUM in this project means the money advisors work with**, and the SEC total is kept for reference.
+
+### How the data allows it
+Form ADV item 5.D breaks each firm's AUM down by **who the client is**, across 14 client types. For every firm, these amounts add up to total AUM (checked: 100% of firms within 1%). That means fund and institutional money can be subtracted out exactly.
+
+Item 5.D is about the client, not the investment. If an advisor puts a client's money into someone else's ETF or hedge fund, that money is still reported under the client (individual, HNW, pension plan and so on), so it stays in. The fund categories only count money where **the fund itself is the firm's client**, meaning the firm is the fund's manager.
+
+### The new definition
+**`aum_advisory` = total reported AUM − funds the firm manages − institutional clients**
+
+| Removed | Form ADV 5.D | Why |
+|---|---|---|
+| Mutual funds and ETFs (investment companies) | (d) | Firm is the fund manager. A portfolio manager runs it, not an advisor. |
+| Business development companies | (e) | Same |
+| Pooled vehicles (hedge, PE, other private funds) | (f) | Same |
+| Banks | (c) | Institutional client |
+| Government entities | (i) | Institutional client |
+| Insurance companies | (k) | Institutional client |
+| Sovereign wealth funds | (l) | Institutional client |
+
+**Kept:** individuals (a), high net worth individuals (b), pension and retirement plans (g), charities (h), other advisers (j), corporations (m), other (n).
+
+### The trade-off
+Form ADV doesn't record whether an advisor services an account, so every definition is an approximation. Three options were tested:
+
+| Option | Result |
+|---|---|
+| A. Individual + HNW only | Removes all fund money, but cuts 10% to 45% out of real advisory firms. Creative Planning loses its retirement plan business (32.5% of AUM). Edelman loses its workplace managed-account business, reported as "other advisers" (44.7%). Beacon Pointe loses its foundations (6%). |
+| B. Remove funds only (d, e, f) | Keeps advisory firms whole, but leaves big institutional books in. PIMCO still shows $1.0T, BlackRock Financial Management $1.0T, MetLife Investment Management $508B, mostly insurers, banks and sovereign funds. |
+| **C. Remove funds and institutional (chosen)** | Advisory firms keep about 97.5% of their AUM. Institutional managers mostly drop out of the top segments. |
+
+**Why C:** the guiding rule was to *overcount rather than undercount advisory money, but never count large ETF and mutual fund books as advisory money*. Across firms that get most of their AUM from individuals and HNW clients, the seven removed client types are only about 2.5% of AUM (mutual funds 1.0%, pooled funds 0.9%, government 0.4%, banks 0.1%, insurance 0.1%, sovereign 0.0%). For institutional managers they're most of the business (PIMCO 90%, MetLife about 90%). So the cost to advisory firms is small, and the rankings aren't distorted.
+
+**What's still overcounted (known and accepted):** pension money stays in for everyone. Form ADV can't tell a small company's 401(k), which an advisor serves, from a $10B state pension managed institutionally. PIMCO's $193B of pension money is most likely the second kind, but it stays in.
+
+### Worked example: PIMCO vs Creative Planning (Dec 2026)
+
+| | PIMCO | Creative Planning |
+|---|---|---|
+| **Total reported AUM** | **$3,667B** | **$296B** |
+| − Mutual funds / ETFs it manages | −$1,237B | $0 |
+| − BDCs it manages | $0 | $0 |
+| − Pooled funds it manages | −$1,421B | −$1B |
+| *After removing funds* | *$1,010B* | *$295B* |
+| − Banks | −$66B | $0 |
+| − Government entities | −$95B | −$3B |
+| − Insurance companies | −$336B | $0 |
+| − Sovereign wealth funds | −$153B | $0 |
+| **Advisory AUM** | **$359B** | **$291B** |
+| **Share of total kept** | **10%** | **99%** |
+
+What remains for PIMCO: pension plans $193B, corporations $55B, individuals $51B, other $30B, charities $28B, HNW $3B. For Creative Planning: HNW $164B, pension and retirement plans $96B, individuals $20B, corporations $7B, charities $4B.
+
+PIMCO is still in the data with a real advisory figure. Its mutual funds, private funds and institutional mandates no longer count as advisory money. Creative Planning is almost unchanged. Vanguard Group Inc drops from $11.1T to $0. Vanguard Advisers, Vanguard's advice business, keeps $329B of its $345B.
+
+### New and renamed fields
+| Field | Meaning |
+|---|---|
+| `aum_advisory` | **AUM used in the analysis** (definition above) |
+| `aum_funds_managed` | 5.D (d) + (e) + (f) |
+| `aum_institutional` | 5.D (c) + (i) + (k) + (l) |
+| `advisory_share` | `aum_advisory ÷ aum_total_reported` |
+| `clients_advisory` | Clients in the kept client types, so per-client figures compare like with like |
+| `aum_advisory_per_client` | `aum_advisory ÷ clients_advisory` |
+| `aum_advisory_per_advisor` | `aum_advisory ÷ advisors` |
+| `data_quality_flag` | `implausible_aum` for filings that can't be right (see below) |
+| `aum` → **`aum_total_reported`** | Renamed only. Same SEC figure. |
+| `clients` → **`clients_total`** | Renamed only |
+| `avg_aum_per_client` → **`aum_total_per_client`** | Renamed only |
+| `aum_per_advisor` → **`aum_total_per_advisor`** | Renamed only |
+
+There's deliberately no column called just `aum`, so nobody picks up the wrong version. The math closes for every row: `aum_total_reported = aum_advisory + aum_funds_managed + aum_institutional` (checked: 95,617 of 95,617 rows, excluding the one flagged filing).
+
+Every row is kept. Firms with $0 advisory AUM (4,292 in 2026, for example Vanguard's fund entities) stay in the table with their reported totals, and the analysis leaves them out of rankings.
+
+### Data error found while building this: Vista Financial Advisors
+Total advisory AUM fell from $42.0T (2023) to $34.7T (2024). The cause was one filing. **Vista Financial Advisors, LLC**, a firm with 2 employees and 1 advisor, reported **$11.5 trillion** of AUM from May 2023 to Mar 2024. That's more than Morgan Stanley, Merrill and Edward Jones combined. The year before, it reported $10B with 1 client, and it left the data in 2024.
+
+**Rule added:** any filing with more than **$100B of AUM per employee** is flagged `implausible_aum`, and its advisory AUM is blanked (the reported total is left as filed). Only Vista's 2023 filing trips it. The next-highest firm in five years is $20B per employee. With the fix, advisory AUM moves smoothly: $29.3T, $34.1T, $30.5T, $34.7T, $39.2T, $46.2T (2021 to 2026). The 2023 dip matches the 2022 market decline, reported in 2023 filings.
+
+**Noted for the notebook:** some legitimate firms have very high AUM per person:
+- platforms that run accounts for other advisors (Managed Account Advisors, Franklin Templeton Private Portfolio Group)
+- one- or two-person pension consultants
+
+They'll top an "AUM per advisor" ranking unless a minimum firm size is applied. Some platform AUM is also counted again at the advisory firms that use those platforms, so AUM shouldn't be summed across firms as a market total without saying so.
+
+### Market segments by advisory AUM (number of firms, December of each year)
+| Year | Firms with advisory AUM | < $1B | $1B to $10B | $10B to $50B | > $50B |
+|---|---|---|---|---|---|
+| 2021 | 10,516 | 8,384 | 1,757 | 281 | 94 |
+| 2026 | 12,307 | 9,614 | 2,201 | 362 | 130 |
+
+Compared with Step 3's segments on total reported AUM (2026: 11,890 / 4,015 / 938 / 434), the two largest segments shrink by more than half once fund and institutional money is removed.
