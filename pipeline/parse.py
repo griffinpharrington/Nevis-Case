@@ -215,6 +215,8 @@ def main():
             "pct_aum_individual_hnw", "pct_clients_individual_hnw", "latest_adv_filing_date", "filing_year", "sec_status", "source_file"]
     firm_year = dec[cols].sort_values(["year", "aum"], ascending=[True, False])
     firm_year.to_parquet(OUT_DIR / "ria_firm_year.parquet", index=False)
+    # Same table as CSV, so it can be opened in Excel, Numbers or Google Sheets.
+    firm_year.to_csv(OUT_DIR / "ria_firm_year.csv", index=False)
     print(f"\nmonthly rows: {len(monthly):,}   firm-year rows: {len(firm_year):,}")
 
 

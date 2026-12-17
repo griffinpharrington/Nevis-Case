@@ -102,6 +102,7 @@ Each row is one SEC-registered adviser. The count grows from about 14,800 firms 
 | File | Rows | What it is |
 |---|---|---|
 | `data/clean/ria_firm_year.parquet` | 95,618 | **The analysis table.** One row per firm per year, 2021 to 2026, taken from each December snapshot. 21,412 distinct firms. Committed to the repo. |
+| `data/clean/ria_firm_year.csv` | 95,618 | Same table as CSV, for opening in Excel, Numbers or Google Sheets. Committed. |
 | `data/clean/ria_monthly.parquet` | 935,273 | Every firm in every monthly snapshot. Used for checks. Not committed (rebuild with the script). |
 
 ### How each required field is built
