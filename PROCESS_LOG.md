@@ -43,7 +43,7 @@ https://www.sec.gov/data-research/sec-markets-data/information-about-registered-
    - Chrome's "allow this site to download multiple files" prompt had to be approved by Griffin. 8 files (Dec 2021 to Jul 2022) were blocked before approval and were re-run afterwards.
 4. Files were moved into `~/Downloads/Nevis-Case/raw/` and checked: 59 files present, none empty or truncated.
 
-**Reproducing this step:** `pipeline/download.py` (to be added) will download the same files on any normal internet connection. The SEC requires automated tools to send a User-Agent header naming who is downloading (a name and email), so the script asks for one.
+**Reproducing this step:** `pipeline/download.py` reads the same SEC page, finds every "Registered Investment Advisers, <Month> <Year>" link from Dec 2021 to Dec 2026 and saves each file to `data/raw/` with the same `YYYY-MM_` naming. The SEC requires automated tools to identify themselves, so the script needs `SEC_USER_AGENT` set to a name and email before it runs. It pauses 1 second between files.
 
 ---
 
@@ -89,3 +89,64 @@ Each row is one SEC-registered adviser. The count grows from about 14,800 firms 
    - The Oct 2026 ZIP contains a file named `ia09012026.csv` (a September name), but its row count (17,210) differs from September's (17,149), so it looks like October data with a wrong file name. To confirm by comparing contents.
    - Aug 2025 and Sep 2025 have the identical row count (16,359). Possibly the same file posted twice. To confirm.
    - How `5C(1)` stores client counts (exact number or a range bucket).
+
+---
+
+## Step 3. Parse into clean tables (Dec 17, 2026)
+
+**Script:** `pipeline/parse.py`. Run with `python pipeline/parse.py`. First run takes about 3 minutes (Excel files are slow to read). Later runs take a few seconds because each parsed month is cached in `data/interim/`.
+
+**Where it ran:** Claude's cloud workspace. The 59 raw files were copied there from `~/Downloads/Nevis-Case/raw/` so the parser could be tested and fixed quickly.
+
+### Outputs
+| File | Rows | What it is |
+|---|---|---|
+| `data/clean/ria_firm_year.parquet` | 95,618 | **The analysis table.** One row per firm per year, 2021 to 2026, taken from each December snapshot. 21,412 distinct firms. Committed to the repo. |
+| `data/clean/ria_monthly.parquet` | 935,273 | Every firm in every monthly snapshot. Used for checks. Not committed (rebuild with the script). |
+
+### How each required field is built
+| Field | Column in table | How |
+|---|---|---|
+| SEC# | `sec_number` | Straight from `SEC#`. All values are in `801-XXXXX` form. |
+| Firm name | `firm_name` | `Primary Business Name`. |
+| Website | `website_best` | See "Website" below. The raw monthly value is kept in `website`. |
+| City, State | `city`, `state` | Main office. `country` kept too (about 900 firms a year are outside the US). |
+| AUM (USD) | `aum` | Item 5.F(2)(c), total regulatory AUM. Commas and decimals stripped. |
+| Number of clients | `clients` | Sum of Item 5.D client counts across all 14 client types. See below. |
+| Avg AUM per client | `avg_aum_per_client` | `aum / clients`. Blank when clients is 0 or missing. |
+| Number of employees | `employees` | Item 5.A. |
+| Number of advisors | `advisors` | Item 5.B(1): employees who perform investment advisory functions. |
+| AUM per advisor | `aum_per_advisor` | `aum / advisors`. Blank when advisors is 0. |
+| Filing date / year | `latest_adv_filing_date`, `filing_year`, `year` | `year` is the snapshot year used for trends. The filing date is the firm's latest Form ADV as of that snapshot. |
+
+### Decisions and why
+1. **One snapshot per year: December.** Each monthly file holds every registered firm's latest Form ADV. Comparing December to December gives clean 1-, 3- and 5-year windows (2025 to 2026, 2023 to 2026, 2021 to 2026), and December exists for all six years. Most firms file their annual update in March, so the December snapshot carries that year's annual filing for nearly every firm.
+2. **Clients come from Item 5.D, not Item 5.C(1).** Item 5.C(1) only counts clients who don't receive a Form CRS (it mostly leaves out retail clients) and reads 0 for about 75% of firms. Item 5.D gives the number of clients for each client type, so the total is the sum across types. Spot check: Beacon Pointe, Dec 2024: 8,596 individuals + 6,134 high net worth + smaller groups = 14,949 clients.
+3. **"Fewer than 5 clients" boxes.** For a client type, a firm can tick "fewer than 5" instead of giving a number. These count as 1 (the minimum), so `clients` is a slight lower bound for those firms. `clients_includes_estimate` flags them (about 3,400 firms a year).
+4. **Website.** The SEC export shows only one of a firm's listed websites each month, and it is often a social media page (Beacon Pointe shows Instagram, LinkedIn, Twitter or Pinterest depending on the month). The parser looks at every month for each firm, drops social media and platform domains, reduces each address to its main domain, and picks the one seen most often, with a large bonus for domains that contain a word from the firm name. This works well for wealth managers (for example `www.creativeplanning.com`, `www.edelmanfinancialengines.com`). **Known limitation:** for the largest fund companies (Vanguard, BlackRock), which list hundreds of URLs, the pick is unreliable. About 3,250 firms a year never list a usable website.
+5. **Extra fields added**, because they help answer Nevis's questions:
+   - `clients_individual`, `clients_hnw`, `aum_individual`, `aum_hnw` (Item 5.D(a) and (b)) and the shares `pct_aum_individual_hnw`, `pct_clients_individual_hnw`. These separate **wealth managers** (Nevis's customers) from mutual fund and institutional managers. Vanguard has $11T of AUM but 0% from individuals. In 2026, 56% of firms with AUM get most of it from individuals.
+   - `aum_discretionary`, `aum_non_discretionary`, `accounts` (Item 5.F).
+   - `crd` (Organization CRD#), the SEC's permanent firm ID, used to join firms across years.
+
+### Data quality checks
+| Check | Result |
+|---|---|
+| Duplicate firms within a month | None (by CRD or SEC#) |
+| Missing AUM | None |
+| Firms with $0 AUM | 650 to 740 a year. Kept, but they fall out of ratio and growth calculations. |
+| Firms with 0 advisors | 125 to 177 a year. `aum_per_advisor` is blank for them. |
+| Firms with no client data | About 500 a year (most also have $0 AUM). |
+| Total AUM | $128T (2021) to $178T (2026), in line with SEC industry totals. |
+| **Sep 2025 file** | **Exact copy of Aug 2025.** Every firm's AUM and filing date match, and the latest filing date in both is Jul 31, 2025. Doesn't affect the December-based analysis. Noted for the monthly table. |
+| Oct 2026 file (named `ia09012026.csv` inside the ZIP) | **Real October data.** Its latest filing date is Oct 1, 2026, and 1,900 firms differ from September. Only the file name is wrong. |
+| Apr 2023 AUM drop ($127.9T to $117.6T) | Real. Annual updates in April reported 2022 year-end values after the 2022 market decline (for example Vanguard $7.8T to $6.6T). |
+| Spot checks | Beacon Pointe 2021 to 2026: AUM $12.4B to $54.9B, advisors 141 to 440. Creative Planning: $90B to $296B. |
+
+### Market segments (December of each year, number of firms)
+| Year | < $1B | $1B to $10B | $10B to $50B | > $50B |
+|---|---|---|---|---|
+| 2021 | 10,561 | 3,196 | 747 | 331 |
+| 2026 | 11,890 | 4,015 | 938 | 434 |
+
+(Includes $0 AUM firms in the < $1B group. The notebook will state how they're treated.)

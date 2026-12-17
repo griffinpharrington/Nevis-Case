@@ -3,3 +3,5 @@ data/raw/
 .ipynb_checkpoints/
 __pycache__/
 .DS_Store
+data/interim/
+data/clean/ria_monthly.parquet
