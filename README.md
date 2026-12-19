@@ -17,17 +17,37 @@ PROCESS_LOG.md                 step-by-step record of the work and every judgmen
 
 ## How to run
 
-```bash
-pip install -r requirements.txt
+**Just reading?** Open [`notebook.ipynb`](notebook.ipynb) on GitHub. It shows every table and summary already run, with nothing to install.
 
-jupyter notebook notebook.ipynb      # then Run All
-```
+**Running it yourself** (about 5 minutes, needs Python 3.10 or newer; check with `python3 --version`):
 
-By default the notebook loads the committed clean table. To rebuild from the SEC instead, set `REBUILD_FROM_RAW = True` in its first code cell, after setting an ID the SEC asks automated tools to send:
+1. **Get the files.** Either click **Code → Download ZIP** on the GitHub page and unzip it, or clone it:
+   ```bash
+   git clone https://github.com/griffinpharrington/Nevis-Case.git
+   ```
+2. **Open a terminal in the project folder** (the unzipped folder is named `Nevis-Case-main`):
+   ```bash
+   cd Nevis-Case          # or: cd Nevis-Case-main
+   ```
+3. **Create an environment and install what the notebook needs** (one time):
+   ```bash
+   python3 -m venv .venv
+   source .venv/bin/activate        # Windows: .venv\Scripts\activate
+   pip install -r requirements.txt
+   ```
+4. **Open and run the notebook:**
+   ```bash
+   jupyter notebook notebook.ipynb
+   ```
+   Your browser opens. Choose **Run → Run All Cells**. It finishes in a few seconds.
 
+   *In VS Code instead:* open the project folder, open `notebook.ipynb`, click **Select Kernel** (top right), pick the `.venv` from step 3, then **Run All**.
+
+**Rebuilding from the raw SEC data (optional).** By default the notebook loads the clean table committed in `data/clean/`. To rebuild it from the SEC's files instead, set `REBUILD_FROM_RAW = True` in the notebook's first code cell. Before starting Jupyter, set the ID the SEC asks automated downloads to send:
 ```bash
 export SEC_USER_AGENT="Your Name your.email@example.com"
 ```
+This downloads 59 files (about 740 MB) into `data/raw/` and takes a few minutes.
 
 ## Data
 
