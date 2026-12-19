@@ -320,3 +320,40 @@ No reply came before the work had to continue, so the rules above were kept as d
 | 2024 | 9,746 | 8,234 | 1,326 | 131 | 55 | $22.6T |
 | 2025 | 10,101 | 8,446 | 1,435 | 157 | 63 | $26.3T |
 | 2026 | 10,638 | 8,770 | 1,610 | 185 | 73 | $31.0T |
+
+---
+
+## Step 6. Analysis rules and the notebook (Dec 19, 2026)
+
+**Files:** `analysis/helpers.py` (rules and growth math), `analysis/build_notebook.py` (notebook source), `notebook.ipynb` (executed), `outputs/` (full ranked lists).
+
+### Rules, and the problems that produced them
+| Rule | Problem it solves |
+|---|---|
+| Growth is annualized (CAGR) over 1, 3 and 5 years, December to December | Makes the three windows comparable |
+| Minimum $100M of advisory AUM at the start of a window | Small-base firms would top every list |
+| **Start-year AUM recalculated under the firm's current 5.G(1) answer** | Sterling Capital switched from No to Yes in 2026, so $36B of pension money it already managed suddenly counted. Its total barely moved ($66B to $69B). Without this fix it showed 13,000% growth. |
+| **Suspect jump:** total AUM up >10x in a year *and* AUM per client up >10x. Held out of that window's rankings and listed for review. | **Vanderbilt Advisory Services** went from $2.1B to $291B in Dec 2026 with the same 146 advisors, and AUM per client went from $325K to $36M. A real acquisition brings clients with the assets. 7 firms with advisory AUM are on the review list, including Gallagher Fiduciary Advisors ($10B to $181B in 2025), which may be a real restructuring, so it's labeled for review rather than called an error. |
+| Jumps of more than 5x without the per-client signal stay in, with a note ("likely acquisition or restructuring") | OpenArc ($0.4B to $10B) and Canterbury Consulting ($2B to $40B) are step changes, not organic growth |
+| "Client mix reclassified" note when advisory AUM grows >5x but total AUM <2x | Skyview moved clients between Form ADV client types (advisory $0.1B to $2.4B, total $6.9B to $8.3B) |
+| Capacity: 10-advisor minimum for $1B+ firms, none under $1B | Tested from 5 to 100 advisors (Step 6 testing in chat): at 10 the skew settles for $1B-$50B without dropping most firms. A one-advisor firm with $900M is genuinely stretched. |
+| Under-staffed: at least 5 advisors (10 for $1B+) at **both** the start and end of the window | A move from 2 to 3 advisors reads as +50%. Integrity Financial went from 18 advisors to 0, a fake -100%. |
+| Model notes (labels, not exclusions): retirement-plan focus; digital, robo or workplace model (>2,000 clients per advisor); stale filing | Wealthfront (~22,000 clients per advisor), Betterment (~30,000) and Captrust (retirement plans) top the capacity list for business-model reasons, not strain |
+
+### Stale filings
+46 firms in Dec 2026 last filed before 2025, including **Bernard L. Madoff Investment Securities** (last filed Jan 2008, still listed as registered with $17.1B). Only 28 have advisory AUM ($4.3B in total). They're labeled `stale_filing` and left in.
+
+### Headline results (Dec 2026)
+| | |
+|---|---|
+| Firms with advisory AUM (rankable) | 10,637 |
+| Segments (firms) | < $1B: 8,770 · $1B-$10B: 1,610 · $10B-$50B: 185 · > $50B: 73 (72 ranked; Managed Account Advisors excluded) |
+| Concentration | 82% of firms are under $1B and hold 8% of advisory AUM; firms over $50B hold 65%, and 60% of advisors |
+| Market growth 2021 to 2026 | Advisory AUM $16.6T to $30.1T (12.6% a year); advisors 336,549 to 414,261 (4.2% a year) |
+| AUM outgrowing advisors | 78% to 91% of firms in every segment and window |
+| Median AUM per advisor | $70M (< $1B), $147M ($1B-$10B), $191M ($10B-$50B), $150M (> $50B) |
+
+### Checks
+- Every number quoted in the notebook's commentary was checked against the executed outputs before commit.
+- The notebook runs top to bottom from the committed clean table (`jupyter nbconvert --execute`).
+- Charts use the validated default palette (blue `#257de0`, orange `#f47230`), one axis each, direct labels.
