@@ -325,7 +325,7 @@ No reply came before the work had to continue, so the rules above were kept as d
 
 ## Step 6. Analysis rules and the notebook (Dec 19, 2026)
 
-**Files:** `analysis/helpers.py` (rules and growth math), `analysis/build_notebook.py` (notebook source), `notebook.ipynb` (executed), `outputs/` (full ranked lists).
+**Files (replaced in Step 7):** `analysis/helpers.py`, `analysis/build_notebook.py`, `notebook.ipynb`, `outputs/`.
 
 ### Rules, and the problems that produced them
 | Rule | Problem it solves |
@@ -357,3 +357,31 @@ No reply came before the work had to continue, so the rules above were kept as d
 - Every number quoted in the notebook's commentary was checked against the executed outputs before commit.
 - The notebook runs top to bottom from the committed clean table (`jupyter nbconvert --execute`).
 - Charts use the validated default palette (blue `#257de0`, orange `#f47230`), one axis each, direct labels.
+
+---
+
+## Step 7. Notebook rebuilt to follow the case structure (Dec 19, 2026)
+
+**Why:** Griffin's review: the first notebook buried long summaries in code and didn't answer the questions clearly. The case asks for "both code and brief written commentary," so the notebook was rebuilt from scratch around the case's own headings. The data pipeline and AUM rules (Steps 1 to 5) are unchanged.
+
+**Structure (mirrors the case):**
+- Intro: what the notebook does, how to run it (`REBUILD_FROM_RAW` switch: off loads the committed table, on downloads and parses the raw SEC files)
+- **Step 1:** 1.1 Parse the last 5 years · 1.2 Clean data table (the 12 required fields, AUM definition, additional fields and why) · 1.3 Data handling
+- **Step 2:** Market Segments · Q1 Fastest growing (1, 3, 5 years) · Q2 Capacity-strained · Q5 Under-staffed. Each is short code, a top-5-per-segment table, and a 2 to 3 sentence summary.
+- Summary for Nevis · Assumptions and limitations · How AI was used
+
+**Changes from Step 6:**
+- The analysis logic now lives in the notebook as small, named functions (`cagr`, `start_aum_same_basis`, `compare`, `top`, `suspect_jumps`, `fastest_growing`, `under_staffed`), so the calculation sits next to its answer. `analysis/helpers.py`, `analysis/build_notebook.py` and `outputs/` were removed.
+- Tables show top 5 per segment with only the columns that answer the question. The notes column was dropped; acquisitions and business-model effects are covered in one sentence of each summary.
+- Charts were dropped. The case asks for code and commentary, and the tables answer each question directly.
+
+**Judgment calls confirmed by Griffin before the rebuild:**
+1. AUM = the drafted rules (Steps 4 and 5)
+2. Growth = average yearly rate (CAGR), December to December
+3. At least $100M of advisory AUM at the start to rank growth
+4. Capacity: at least 10 advisors for $1B+ firms, no minimum under $1B
+5. Under-staffed: at least 5 advisors at start and end (10 for $1B+), ranked by AUM growth minus advisor growth
+6. Not ranked: Managed Account Advisors, the Vista filing error, and suspect one-year jumps (listed in 1.3)
+7. No notes column in the tables
+
+**Note on a figure that changed:** median AUM per advisor for the $1B-$10B segment is $105M in the new notebook (Step 6 showed $147M). The new figure is the median among firms that meet the 10-advisor minimum used for that ranking, so it compares like with like. Aureus and Welch & Forbes are therefore about 8x the median, not 5x.

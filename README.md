@@ -2,19 +2,16 @@
 
 Parses five years of SEC Form ADV data for Registered Investment Advisers (Dec 2021 to Dec 2026) into a clean firm-level table, then answers Nevis's business questions: market segments by AUM, fastest-growing firms, capacity-strained firms and under-staffed firms.
 
-**Start with [`notebook.ipynb`](notebook.ipynb).** It opens with the key findings, states every assumption, and runs from the committed data in under a minute. [`PROCESS_LOG.md`](PROCESS_LOG.md) records every step and decision in the order they were made.
+**Start with [`notebook.ipynb`](notebook.ipynb).** It follows the case's structure (Step 1: parse, Step 2: segments and business questions), with the code and a short summary for each answer, and runs from the committed data in seconds. [`PROCESS_LOG.md`](PROCESS_LOG.md) records every step and decision in the order they were made.
 
 ## What's in the repo
 
 ```
-notebook.ipynb                 the analysis: findings, tables, charts, commentary
+notebook.ipynb                 Step 1 (parse) and Step 2 (segments, business questions), code + summaries
 data/clean/ria_firm_year.*     the clean table (Parquet and CSV): one row per firm per year
-outputs/                       full ranked lists for every firm (growth, capacity, staffing)
 pipeline/download.py           downloads the 59 monthly SEC files
 pipeline/profile_raw.py        reports each raw file's format, columns and row count
 pipeline/parse.py              builds the clean table from the raw files
-analysis/helpers.py            the selection rules and growth math used by the notebook
-analysis/build_notebook.py     the notebook's source, kept as code
 PROCESS_LOG.md                 step-by-step record of the work and every judgment call
 ```
 
@@ -23,14 +20,13 @@ PROCESS_LOG.md                 step-by-step record of the work and every judgmen
 ```bash
 pip install -r requirements.txt
 
-# Option A: run the analysis from the committed clean table
-jupyter nbconvert --to notebook --execute --inplace notebook.ipynb
+jupyter notebook notebook.ipynb      # then Run All
+```
 
-# Option B: rebuild everything from the SEC
-export SEC_USER_AGENT="Your Name your.email@example.com"   # the SEC requires automated tools to identify themselves
-python pipeline/download.py      # 59 files, about 740 MB, into data/raw/ (not committed)
-python pipeline/parse.py         # about 3 minutes the first time, seconds after (cached)
-python analysis/build_notebook.py && jupyter nbconvert --to notebook --execute --inplace notebook.ipynb
+By default the notebook loads the committed clean table. To rebuild from the SEC instead, set `REBUILD_FROM_RAW = True` in its first code cell, after setting an ID the SEC asks automated tools to send:
+
+```bash
+export SEC_USER_AGENT="Your Name your.email@example.com"
 ```
 
 ## Data
@@ -72,13 +68,14 @@ Example: PIMCO reports $3.7T and has $24.6B of advisory AUM. Creative Planning r
 | Rule | Value | Why |
 |---|---|---|
 | Segment basis | Advisory AUM, latest year (Dec 2026) | As the case asks |
+| Ranking depth | Top 5 per segment | Keeps each answer readable |
 | Growth measure | Annualized (CAGR) over 1, 3 and 5 years, Dec to Dec | Makes the three windows comparable |
 | Minimum start AUM for growth | $100M | A $5M firm growing to $50M shouldn't top the list |
 | Growth basis | Start-year AUM recalculated under the firm's current planning answer | A firm switching its 5.G(1) answer would otherwise show a fake jump |
 | Minimum advisors (capacity, staffing) | 10 for firms of $1B+; none under $1B (capacity) or 5 (staffing) | Tested from 5 to 100. Removes one- and two-person firms with a few huge clients. |
 | Suspect jump | Total AUM >10x in one year **and** AUM per client >10x | Points to a filing error or a reporting change. Held out of that window and listed for review. |
 | Not ranked | Managed Account Advisors (duplicates Merrill Lynch), Vista Financial Advisors 2023 ($11.5T filing error) | |
-| Labels, not exclusions | Retirement-plan focus (pension >50% of AUM), digital/robo/workplace model (>2,000 clients per advisor), stale filing (last filed over a year ago) | High AUM per advisor is normal for these models |
+| Labels in the table | `analysis_flag`: retirement-plan focus (pension >50% of AUM), stale filing (last filed over a year ago) | Context for reading the rankings; they don't change any number |
 
 ## Limitations
 

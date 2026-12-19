@@ -8,3 +8,4 @@ matplotlib>=3.8
 nbformat>=5.9
 nbconvert>=7.16
 ipykernel>=6.29
+notebook>=7
