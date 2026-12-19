@@ -21,7 +21,7 @@ ROOT = Path(__file__).resolve().parents[1]
 RAW_DIR = ROOT / "data" / "raw"
 OUT_DIR = ROOT / "data" / "clean"
 CACHE_DIR = ROOT / "data" / "interim"  # one parsed file per month, so reruns skip finished months
-PARSE_VERSION = 3  # bump when parse_month() changes, to rebuild the monthly cache
+PARSE_VERSION = 4  # bump when parse_month() changes, to rebuild the monthly cache
 
 # Some months use slightly different header names for the same field.
 HEADER_ALIASES = {
@@ -40,18 +40,32 @@ FEWER_THAN_5_COLS = [f"5D({t})(2)" for t in CLIENT_TYPES]
 # Column (3) is the AUM attributable to that client type.
 CLIENT_AUM_COLS = {t: f"5D({t})(3)" for t in CLIENT_TYPES}
 
-# Advisory AUM: the money advisors work with. Built by removing two groups of client types
-# from total reported AUM (see PROCESS_LOG.md, Step 4):
+# Advisory AUM: the money advisors work with (see PROCESS_LOG.md, Steps 4 and 5).
+# Step 4 removes two groups of client types from total reported AUM for every firm:
 #   - funds the firm manages itself (the fund is the client): mutual funds/ETFs (d), BDCs (e),
 #     pooled vehicles such as hedge and PE funds (f). An advisor allocating a client's money
 #     into someone else's ETF is NOT removed: that money is reported under the client's type.
 #   - institutional clients advisors rarely serve: banks (c), government entities (i),
 #     insurance companies (k), sovereign wealth funds (l).
-# Everything else stays: individuals (a), HNW (b), pension plans (g), charities (h),
-# other advisers (j), corporations (m), other (n).
+# Step 5 then splits firms by Item 5.G(1), "offers financial planning services":
+#   - planning firms (5G(1) = Y) count individuals (a), HNW (b), and also pension plans (g),
+#     charities (h), other advisers (j), corporations (m) and other (n). At these firms the
+#     second group is mostly 401(k) plans, foundations and small businesses that advisors serve.
+#   - firms without planning (5G(1) = N) count only individuals and HNW, minus any money they
+#     manage as portfolio manager inside another firm's wrap program (Item 5.I(2)(b)). At these
+#     firms (PIMCO, Parametric, Envestnet PMC) the advisor relationship sits at the other firm.
 FUND_TYPES = list("def")
 INSTITUTIONAL_TYPES = list("cikl")
-ADVISORY_TYPES = [t for t in CLIENT_TYPES if t not in FUND_TYPES + INSTITUTIONAL_TYPES]
+WEALTH_TYPES = list("ab")
+OTHER_ADVISORY_TYPES = list("ghjmn")
+
+# Managed Account Advisors is Merrill Lynch's own account platform. It reports its wrap money
+# as "sponsor and portfolio manager", so the 5.I(2)(b) rule does not catch it, and its AUM
+# largely duplicates Merrill's. It stays in the table but is flagged out of rankings.
+DUPLICATE_PLATFORM_CRDS = {142558: "Managed Account Advisors (Merrill Lynch platform)"}
+# A planning firm whose counted AUM is more than half pension plans is labeled a retirement
+# plan specialist: advisors there serve employers, so AUM per advisor reads high.
+RETIREMENT_FOCUS_SHARE = 0.5
 
 KEEP = {
     "Organization CRD#": "crd",
@@ -76,9 +90,11 @@ KEEP = {
     "5D(b)(1)": "clients_hnw",
     "5D(a)(3)": "aum_individual",
     "5D(b)(3)": "aum_hnw",
+    "5G(1)": "planning_raw",
+    "5I(2)(b)": "aum_wrap_pm_other",
 }
 NUMERIC = ["employees", "advisors", "aum_discretionary", "aum_non_discretionary", "aum_total_reported", "accounts",
-           "clients_individual", "clients_hnw", "aum_individual", "aum_hnw"]
+           "clients_individual", "clients_hnw", "aum_individual", "aum_hnw", "aum_wrap_pm_other"]
 
 SOCIAL_DOMAINS = ("facebook.com", "linkedin.com", "twitter.com", "x.com", "instagram.com", "youtube.com",
                   "pinterest.com", "tiktok.com", "vimeo.com", "threads.net", "medium.com", "yelp.com",
@@ -173,8 +189,13 @@ def parse_month(path: Path) -> pd.DataFrame:
     counts.columns = CLIENT_TYPES
     per_type = counts.fillna(0) + fewer_only.astype(float)   # clients by type, estimates included
     no_client_data = counts.isna().all(axis=1) & ~fewer_only.any(axis=1)
+    planning = out["planning_raw"].astype("string").str.strip().str.upper().str.startswith("Y").fillna(False)
+    out["offers_financial_planning"] = planning.astype(bool)
     out["clients_total"] = per_type.sum(axis=1).where(~no_client_data)
-    out["clients_advisory"] = per_type[ADVISORY_TYPES].sum(axis=1).where(~no_client_data)
+    out["clients_advisory"] = np.where(planning,
+                                       per_type[WEALTH_TYPES + OTHER_ADVISORY_TYPES].sum(axis=1),
+                                       per_type[WEALTH_TYPES].sum(axis=1))
+    out["clients_advisory"] = out["clients_advisory"].where(~no_client_data)
     out["clients_includes_estimate"] = fewer_only.any(axis=1)
 
     # AUM by client type -> advisory AUM. The 5.D(3) amounts add up to total AUM for every firm
@@ -183,7 +204,16 @@ def parse_month(path: Path) -> pd.DataFrame:
                                 for t, c in CLIENT_AUM_COLS.items()}).fillna(0)
     out["aum_funds_managed"] = aum_by_type[FUND_TYPES].sum(axis=1)
     out["aum_institutional"] = aum_by_type[INSTITUTIONAL_TYPES].sum(axis=1)
-    out["aum_advisory"] = (out["aum_total_reported"] - out["aum_funds_managed"] - out["aum_institutional"]).clip(lower=0)
+    out["aum_pension"] = aum_by_type["g"]
+    wealth = aum_by_type[WEALTH_TYPES].sum(axis=1)
+    other = aum_by_type[OTHER_ADVISORY_TYPES].sum(axis=1)
+    wrap = out["aum_wrap_pm_other"].fillna(0)
+    # Firms without planning: other client types are excluded, and wrap money managed for other
+    # firms' programs comes off their individual/HNW money (never below zero).
+    out["aum_other_types_excluded"] = np.where(planning, 0.0, other)
+    out["aum_wrap_removed"] = np.where(planning, 0.0, np.minimum(wrap, wealth))
+    after_step4 = (out["aum_total_reported"] - out["aum_funds_managed"] - out["aum_institutional"]).clip(lower=0)
+    out["aum_advisory"] = np.where(planning, after_step4, wealth - out["aum_wrap_removed"])
 
     out["crd"] = to_number(out["crd"]).astype("Int64")
     out["sec_number"] = out["sec_number"].astype("string").str.strip()
@@ -195,7 +225,7 @@ def parse_month(path: Path) -> pd.DataFrame:
 
     out["snapshot_month"] = pd.Period(path.name[:7], freq="M").to_timestamp()
     out["source_file"] = path.name
-    return out.drop(columns=["website_raw"])
+    return out.drop(columns=["website_raw", "planning_raw"])
 
 
 # A filing is flagged as implausible when it reports more than $100B of AUM per employee.
@@ -209,7 +239,24 @@ def flag_implausible(df: pd.DataFrame) -> pd.DataFrame:
     can't distort segments, rankings or growth. The reported total is left as filed."""
     bad = (df["employees"] > 0) & (df["aum_total_reported"] / df["employees"] > IMPLAUSIBLE_AUM_PER_EMPLOYEE)
     df["data_quality_flag"] = np.where(bad, "implausible_aum", None)
-    df.loc[bad, ["aum_advisory", "aum_funds_managed", "aum_institutional"]] = np.nan
+    df.loc[bad, ["aum_advisory", "aum_funds_managed", "aum_institutional", "aum_pension",
+                 "aum_other_types_excluded", "aum_wrap_removed"]] = np.nan
+    return df
+
+
+def add_analysis_flags(df: pd.DataFrame) -> pd.DataFrame:
+    """Labels used to keep rankings honest. They never change a number."""
+    pension_share = np.where(df["aum_advisory"] > 0, df["aum_pension"] / df["aum_advisory"], np.nan)
+    df["pct_advisory_pension"] = pension_share
+    flag = pd.Series(None, index=df.index, dtype="object")
+    # Latest Form ADV filed before January 1 of the prior year: the figures are out of date
+    # (for example Bernard L. Madoff Investment Securities, last filed Jan 2008, still listed).
+    prior_year_start = pd.to_datetime((df["snapshot_month"].dt.year - 1).astype(str) + "-01-01")
+    flag[df["latest_adv_filing_date"] < prior_year_start] = "stale_filing"
+    flag[df["offers_financial_planning"] & (pension_share > RETIREMENT_FOCUS_SHARE)] = "retirement_plan_focus"
+    flag[df["crd"].isin(DUPLICATE_PLATFORM_CRDS)] = "duplicate_platform"
+    flag[df["data_quality_flag"].notna()] = "implausible_aum"
+    df["analysis_flag"] = flag
     return df
 
 
@@ -241,7 +288,7 @@ def main():
         print(f"{path.name[:7]}  rows={len(df):>6}  aum_total=${df['aum_total_reported'].sum()/1e12:,.1f}T  aum_advisory=${df['aum_advisory'].sum()/1e12:,.1f}T", flush=True)
         frames.append(df)
 
-    monthly = add_ratios(flag_implausible(pd.concat(frames, ignore_index=True)))
+    monthly = add_analysis_flags(add_ratios(flag_implausible(pd.concat(frames, ignore_index=True))))
     monthly["website_best"] = monthly["crd"].map(pick_websites(monthly))
     monthly["pct_aum_individual_hnw"] = np.where(
         monthly["aum_total_reported"] > 0,
@@ -262,9 +309,11 @@ def main():
         "year", "crd", "sec_number", "firm_name", "legal_name", "website_best", "website", "city", "state", "country",
         # advisory view (used in the analysis)
         "aum_advisory", "clients_advisory", "aum_advisory_per_client", "employees", "advisors",
-        "aum_advisory_per_advisor", "advisory_share",
-        # how advisory AUM was derived: total = advisory + funds managed + institutional
-        "aum_total_reported", "aum_funds_managed", "aum_institutional",
+        "aum_advisory_per_advisor", "advisory_share", "offers_financial_planning", "analysis_flag",
+        # how advisory AUM was derived:
+        # total = advisory + funds managed + institutional + other types excluded + wrap removed
+        "aum_total_reported", "aum_funds_managed", "aum_institutional", "aum_other_types_excluded",
+        "aum_wrap_removed", "aum_wrap_pm_other", "aum_pension", "pct_advisory_pension",
         # total view, as reported to the SEC (reference)
         "clients_total", "aum_total_per_client", "aum_total_per_advisor", "clients_includes_estimate",
         "aum_discretionary", "aum_non_discretionary", "accounts",

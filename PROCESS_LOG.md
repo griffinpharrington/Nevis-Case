@@ -252,3 +252,71 @@ They'll top an "AUM per advisor" ranking unless a minimum firm size is applied. 
 | 2026 | 12,307 | 9,614 | 2,201 | 362 | 130 |
 
 Compared with Step 3's segments on total reported AUM (2026: 11,890 / 4,015 / 938 / 434), the two largest segments shrink by more than half once fund and institutional money is removed.
+
+---
+
+## Step 5. Final AUM rules: financial planning split and wrap programs (Dec 18 to 19, 2026)
+
+### Why Step 4 wasn't enough
+After Step 4, PIMCO still showed $359B of advisory AUM: pension plans ($193B), corporations ($55B), charities ($28B), other ($30B) and individuals/HNW ($54B). At PIMCO those are institutional mandates, not advisor relationships. Form ADV can't tell a small company's 401(k) from a large institutional pension by client type alone, so a second signal was needed.
+
+### The signals used
+- **Item 5.G(1), "financial planning services" (Y/N).** It splits the firms we tested cleanly. Creative Planning, Edelman, Beacon Pointe, Morgan Stanley and Captrust say Yes. PIMCO, PGIM, BlackRock Financial Management, Rhumbline, Sanders Capital and Aflac Asset Management say No. It covers all 5 years.
+- **Item 5.I(2)(b), AUM managed "as portfolio manager for a wrap fee program"** sponsored by another firm. This is the "PM runs the SMA, the advisor sits at another firm" case (PIMCO $29B, Parametric $214B, Envestnet PMC $446B, Aperio $34B). Advisory firms report their wrap money as sponsor instead (Items 5.I(2)(a) and (c)), so Merrill, Morgan Stanley and Edward Jones report $0 here.
+
+Why 5.G(1) alone isn't used as an all-or-nothing gate: Merrill Lynch answers No to financial planning but holds $1.5T of individual client money. Zeroing out every non-planning firm would wrongly remove it, along with about 1,900 other firms that get most of their AUM from individuals.
+
+Why the wrap rule applies only to non-planning firms: applied to everyone, it cut real advisory networks (Cetera lost 69%, Osaic 25%), which act as portfolio manager for their own affiliated broker-dealers' programs.
+
+### Final rules
+| | Counted as advisory AUM |
+|---|---|
+| Every firm | Never: funds the firm runs (5.D d, e, f) or institutional clients (5.D c, i, k, l). Unchanged from Step 4. |
+| 5G(1) = Yes (offers financial planning) | Individuals, HNW, pension plans, charities, other advisers, corporations, other. Same as Step 4. |
+| 5G(1) = No | Individuals and HNW only, minus 5.I(2)(b) wrap money managed for other firms' programs (never below zero). |
+
+Clients are counted the same way (planning firms: all kept types; others: individual and HNW clients), so AUM per client compares like with like. For non-planning firms with wrap money removed, the client count isn't reduced, since Form ADV doesn't give wrap clients separately. Their AUM per client is slightly low as a result.
+
+**The math still closes:** `aum_total_reported = aum_advisory + aum_funds_managed + aum_institutional + aum_other_types_excluded + aum_wrap_removed` for every row except 22. All 22 are old registrations that never filed a client-type breakdown (see "Stale filings" below). Their advisory AUM is $0.
+
+### Results for the firms we tested (Dec 2026, $B)
+| Firm | Plans? | Total reported | Step 4 | Final |
+|---|---|---|---|---|
+| PIMCO | No | 3,667 | 359 | **24.6** |
+| BlackRock Financial Mgmt | No | 1,595 | 308 | 5.4 |
+| Parametric | No | 685 | 631 | 169.9 |
+| Merrill Lynch | No | 1,782 | 1,776 | 1,541.0 |
+| Morgan Stanley | Yes | 1,962 | 1,941 | 1,941.2 |
+| Captrust | Yes | 1,237 | 1,199 | 1,198.6 |
+| Creative Planning | Yes | 296 | 291 | 291.3 |
+| Edelman | Yes | 326 | 326 | 326.3 |
+| Cetera | Yes | 257 | 257 | 256.7 |
+| Vanguard Group Inc | No | 11,093 | 0 | 0 |
+
+Merrill loses its $234B of pension and corporate money because it answers No to planning. That's the one known cost of the rule, and it's much smaller than the alternatives.
+
+PIMCO's walk from $3,666.9B to $24.6B is in the Sheet "PIMCO advisory AUM walk" (shared alongside this repo).
+
+### Labels added (they never change a number)
+`analysis_flag` marks rows that need care in rankings:
+- **`duplicate_platform`:** Managed Account Advisors, Merrill Lynch's own account platform ($899B). It reports wrap money as sponsor and portfolio manager, so the wrap rule doesn't catch it, and its AUM largely duplicates Merrill's. Left out of rankings. **This is the only firm handled by hand.**
+- **`retirement_plan_focus`:** planning firms where pension plans are more than half of counted AUM (157 firms in 2026, $2.0T). Advisors there serve employers rather than households, so AUM per advisor reads high. Captrust: $1.35B per advisor counting pension money, $143M without it.
+- **`stale_filing`:** the latest Form ADV was filed before January 1 of the prior year. 46 firms in 2026, for example Bernard L. Madoff Investment Securities, last filed in Jan 2008 and still listed as registered with $17.1B. Only 28 of them have advisory AUM ($4.3B in total), too little to affect any result.
+- **`implausible_aum`:** the Vista Financial Advisors 2023 filing (Step 4).
+
+### Question sent to the case team, and the default taken
+On Dec 18 an email went to the case team asking for a steer: be strict about which dollars count (and risk undercounting), or be general (and accept overcounting, which skews AUM per advisor)? It used Captrust as the example, plus two smaller checks:
+- Were business questions 3 and 4, which are missing from the prompt's numbering, meant to be there?
+- Is treating each SEC registration as its own firm, rather than rolling up to parent companies, acceptable?
+
+No reply came before the work had to continue, so the rules above were kept as drafted, as the email said they would be. Each SEC registration is treated as its own firm.
+
+### Segments by final advisory AUM (number of firms, December of each year)
+| Year | Firms with advisory AUM | < $1B | $1B to $10B | $10B to $50B | > $50B | Total advisory AUM |
+|---|---|---|---|---|---|---|
+| 2021 | 8,910 | 7,589 | 1,149 | 132 | 40 | $17.1T |
+| 2022 | 9,326 | 7,822 | 1,309 | 144 | 51 | $21.1T |
+| 2023 | 9,396 | 8,038 | 1,189 | 122 | 47 | $19.3T |
+| 2024 | 9,746 | 8,234 | 1,326 | 131 | 55 | $22.6T |
+| 2025 | 10,101 | 8,446 | 1,435 | 157 | 63 | $26.3T |
+| 2026 | 10,638 | 8,770 | 1,610 | 185 | 73 | $31.0T |
